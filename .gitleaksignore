@@ -1,0 +1,6 @@
+# One historic false positive: the legacy proposal-ID sidecar test uses a
+# synthetic object key, not a credential. The full-history scan still sees
+# the old commit after the test was removed from main. Ignore only this
+# exact commit/file/rule/line fingerprint; review any other finding separately.
+
+da9f7d87eceb8d90358d87858a0a9c9da0c629c5:test/harn-runner-2-whole-r1.test.js:generic-api-key:770
