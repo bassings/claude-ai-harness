@@ -149,6 +149,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REPOSITORY: ${{ github.event.pull_request.base.repo.full_name }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RESULT: ${{ needs.review.outputs.result }}
         shell: bash
@@ -187,16 +190,25 @@ jobs:
           if len(clean) > 1800:
               clean = clean[:1797] + '...'
 
-          repo, pr, head = (os.environ[key] for key in ('REPOSITORY', 'PR_NUMBER', 'HEAD_SHA'))
+          repo, pr, base_repo, base_ref, base_sha, head = (
+              os.environ[key] for key in (
+                  'REPOSITORY', 'PR_NUMBER', 'BASE_REPOSITORY', 'BASE_REF', 'BASE_SHA', 'HEAD_SHA',
+              )
+          )
           if (not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo)
               or not re.fullmatch(r'[1-9][0-9]*', pr)
-              or not re.fullmatch(r'[a-f0-9]{40}', head)):
+              or base_repo != repo or not base_ref
+              or not all(re.fullmatch(r'[a-f0-9]{40}', sha) for sha in (base_sha, head))):
               raise SystemExit('Unexpected PR identity.')
           live = json.loads(subprocess.check_output(
               ['gh', 'api', f'repos/{repo}/pulls/{pr}'], text=True,
           ))
-          if live.get('state') != 'open' or live.get('head', {}).get('sha') != head:
-              print('::notice::The PR changed or closed before the review was posted.')
+          live_base = live.get('base') or {}
+          live_base_repo = (live_base.get('repo') or {}).get('full_name')
+          if (live.get('state') != 'open' or (live.get('head') or {}).get('sha') != head
+              or (live_base_repo, live_base.get('ref'), live_base.get('sha'))
+                 != (base_repo, base_ref, base_sha)):
+              print('::notice::The PR head or base changed, or the PR closed, before the review was posted.')
               raise SystemExit(0)
 
           label = 'Findings' if verdict == 'findings' else 'No findings in this diff'
@@ -204,7 +216,7 @@ jobs:
               request = Path(directory) / 'comment.json'
               body = (
                   f'**Claude PR review (advisory): {label}**\n\n'
-                  f'Commit: `{head}`\n\n    {clean}\n'
+                  f'Base commit: `{base_sha}`\n\nHead commit: `{head}`\n\n    {clean}\n'
               )
               request.write_text(json.dumps({'body': body}), encoding='utf-8')
               subprocess.run(
